@@ -8,6 +8,9 @@ os.environ.setdefault("SDL_AUDIO_DEVICE_APP_NAME", "Flowers")
 # Window class / WM_CLASS so the window matches flowers.desktop (title and taskbar icon).
 os.environ.setdefault("SDL_VIDEO_X11_WMCLASS", "flowers")
 os.environ.setdefault("SDL_APP_NAME", "flowers")
+# SCALED uses integer scaling unless this hint is on (pygame-ce reads it by this exact name):
+# without it a fractional window scale (e.g. 1.5625) letterboxes the picture with black bars.
+os.environ.setdefault("SDL_HINT_RENDER_SCALE_QUALITY", "1")
 import pygame
 import random
 import sys
