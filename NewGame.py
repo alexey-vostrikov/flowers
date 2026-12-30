@@ -38,17 +38,73 @@ class NewGame:
         self.Modes = self.LoadModes()
         
 
+    def GnomeScale(self):
+        """Desktop scale from GNOME: mutter monitor scale times text-scaling-factor.
+
+        The monitor scale is the fractional scale of the primary logical monitor in mutter's
+        DisplayConfig (1.25 on a 125% display, 2.0 on 200%), the text factor is the
+        org.gnome.desktop.interface one (1.25 by default on HiDPI).  Both read over D-Bus /
+        gsettings, so the game follows the desktop setting on any session.  Returns None when
+        neither is available (non-GNOME session).
+        """
+        import re
+        import subprocess
+
+        factor = None
+        try:
+            out = subprocess.run(
+                ["gsettings", "get", "org.gnome.desktop.interface", "text-scaling-factor"],
+                capture_output=True, text=True, timeout=2,
+            ).stdout.strip()
+            if out:
+                factor = float(out)
+        except Exception:
+            pass
+
+        monitor = None
+        try:
+            out = subprocess.run(
+                ["gdbus", "call", "--session", "--dest", "org.gnome.Mutter.DisplayConfig",
+                 "--object-path", "/org/gnome/Mutter/DisplayConfig",
+                 "--method", "org.gnome.Mutter.DisplayConfig.GetCurrentState"],
+                capture_output=True, text=True, timeout=2,
+            ).stdout
+            # Logical monitors: [(x, y, scale, transform, primary, [('connector', ...)], props), ...]
+            scales = [
+                (float(m.group(3)), m.group(4) == "true")
+                for m in re.finditer(
+                    r"\((-?\d+),\s*(-?\d+),\s*([0-9.]+),\s*(?:uint32\s+)?\d+,\s*(true|false),", out
+                )
+            ]
+            primary = [s for s, is_primary in scales if is_primary]
+            if primary:
+                monitor = primary[0]
+            elif scales:
+                monitor = scales[0][0]
+        except Exception:
+            pass
+
+        if factor is None and monitor is None:
+            return None
+        return (factor if factor is not None else 1.0) * (monitor if monitor is not None else 1.0)
+
     def OpenWindow(self):
         """HiDPI: SCALED keeps the 1280x720 surface and upscales the window itself.
 
-        FLOWERS_SCALE = window multiplier (default 2 = 200% of a 1280x720 desktop, i.e. the
-        "200%" HiDPI look); 0 lets pygame pick the largest integer fit.  The window is clamped
-        to the desktop and stays resizable, so the size can be dragged at will.
+        Window multiplier: FLOWERS_SCALE env var if set (0 = largest integer fit), otherwise
+        the GNOME desktop scale (mutter monitor scale x text-scaling-factor), otherwise 1.
+        The window is clamped to the desktop and stays resizable, so the size can be dragged.
         """
-        try:
-            scale = int(os.environ.get("FLOWERS_SCALE", "2"))
-        except ValueError:
-            scale = 2
+        env = os.environ.get("FLOWERS_SCALE", "").strip().lower()
+        if env in ("", "auto"):
+            scale = self.GnomeScale()
+            if scale is None:
+                scale = 1.0
+        else:
+            try:
+                scale = float(env)
+            except ValueError:
+                scale = 1.0
         screen = pygame.display.set_mode(
             [self.ScreenWidth, self.ScreenHight], pygame.SCALED | pygame.RESIZABLE
         )
@@ -61,7 +117,7 @@ class NewGame:
         if scale > 0:
             try:
                 dw, dh = pygame.display.get_desktop_sizes()[0]
-                w = min(self.ScreenWidth * scale, int(dw * 0.95))
+                w = min(int(self.ScreenWidth * scale), int(dw * 0.95))
                 h = int(w * self.ScreenHight / self.ScreenWidth)
                 if h > int(dh * 0.9):
                     h = int(dh * 0.9)
