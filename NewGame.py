@@ -2,9 +2,12 @@ from array import array
 import json
 import math
 import os
-os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
+os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 os.environ.setdefault("PULSE_PROP_application.name", "Flowers")
 os.environ.setdefault("SDL_AUDIO_DEVICE_APP_NAME", "Flowers")
+# Window class / WM_CLASS so the window matches flowers.desktop (title and taskbar icon).
+os.environ.setdefault("SDL_VIDEO_X11_WMCLASS", "flowers")
+os.environ.setdefault("SDL_APP_NAME", "flowers")
 import pygame
 import random
 import sys
@@ -31,9 +34,42 @@ class NewGame:
         pygame.font.init()
         self.Sound = SoundFX()
         self.Clock = pygame.time.Clock()
-        self.Screen = pygame.display.set_mode([self.ScreenWidth, self.ScreenHight])
+        self.Screen = self.OpenWindow()
         self.Modes = self.LoadModes()
         
+
+    def OpenWindow(self):
+        """HiDPI: SCALED keeps the 1280x720 surface and upscales the window itself.
+
+        FLOWERS_SCALE = window multiplier (default 2 = 200% of a 1280x720 desktop, i.e. the
+        "200%" HiDPI look); 0 lets pygame pick the largest integer fit.  The window is clamped
+        to the desktop and stays resizable, so the size can be dragged at will.
+        """
+        try:
+            scale = int(os.environ.get("FLOWERS_SCALE", "2"))
+        except ValueError:
+            scale = 2
+        screen = pygame.display.set_mode(
+            [self.ScreenWidth, self.ScreenHight], pygame.SCALED | pygame.RESIZABLE
+        )
+        # Title and taskbar icon (without this the window shows "pygame window" and the default icon).
+        pygame.display.set_caption("Flowers")
+        try:
+            pygame.display.set_icon(pygame.image.load("imgs/icon.png"))
+        except Exception:
+            pass
+        if scale > 0:
+            try:
+                dw, dh = pygame.display.get_desktop_sizes()[0]
+                w = min(self.ScreenWidth * scale, int(dw * 0.95))
+                h = int(w * self.ScreenHight / self.ScreenWidth)
+                if h > int(dh * 0.9):
+                    h = int(dh * 0.9)
+                    w = int(h * self.ScreenWidth / self.ScreenHight)
+                pygame.Window.from_display_module().size = (w, h)
+            except Exception:
+                pass
+        return screen
 
     def LoadModes(self):
         modes = dict()
